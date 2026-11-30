@@ -1209,6 +1209,8 @@ struct DynamicSuffixOverride { const char* suffix; size_t suffix_len; const char
 #define DYNAMIC_SUFFIX(suffix, staging) { suffix, sizeof(suffix) - 1, staging }
 static const DynamicSuffixOverride kDynamicSuffixProps[] = {
     DYNAMIC_SUFFIX(".build.id",        "persist.sys.pif.build.id"),
+    DYNAMIC_SUFFIX(".build.fingerprint", "persist.sys.pif.build.fingerprint"),
+    DYNAMIC_SUFFIX(".build.version.incremental", "persist.sys.pif.build.incremental"),
     DYNAMIC_SUFFIX(".security_patch",  "persist.sys.pif.security_patch"),
     DYNAMIC_SUFFIX("api_level",        "persist.sys.pif.api_level"),
     // ro.build.version.real_security_patch, which ".security_patch" does not reach.
@@ -1316,11 +1318,22 @@ bool custom_rom_hide_should_spoof_prop(const char* name, char* value) {
     if (reinterpret_cast<uintptr_t>(value) < 0x1000000) return false;
     if (!is_app_process()) return false;
     if (is_hidden_staging_prop(name)) { value[0] = '\0'; return true; }
+    // Never recurse when custom_rom_hide_get_prop_override() reads staging props.
+    if (strncmp(name, PIF_STAGING_PROP_PREFIX, sizeof(PIF_STAGING_PROP_PREFIX) - 1) == 0) {
+        return false;
+    }
     for (const char* const* p = kSpoofedEmptyProps; *p; ++p) {
         if (strcmp(name, *p) == 0) { value[0] = '\0'; return true; }
     }
     for (const PropOverride* o = kSpoofedValueProps; o->name; ++o) {
         if (strcmp(name, o->name) == 0) { strcpy(value, o->value); return true; }
+    }
+    if (is_droidguard_process()) {
+        char override_buf[PROP_VALUE_MAX];
+        if (const char* ov = custom_rom_hide_get_prop_override(name, override_buf)) {
+            strlcpy(value, ov, PROP_VALUE_MAX);
+            return true;
+        }
     }
     return false;
 }
