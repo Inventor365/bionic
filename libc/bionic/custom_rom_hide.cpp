@@ -1174,7 +1174,9 @@ static const char* const kSpoofedEmptyProps[] = {
     "ro.evolution.version", "ro.evolution.build.version", "ro.evolution.display.version",
     "ro.lineage.version", "ro.lineage.build.version", "ro.cm.build.version",
     "ro.lineagelegal.url", "ro.modversion", "persist.sys.udfps.custom",
-    "init.svc_debug_pid.adb_root", "init.svc.adb_root", "service.adb.root", nullptr
+    "init.svc_debug_pid.adb_root", "init.svc.adb_root", "service.adb.root",
+    "init.svc.vendor.duck_rkp", "init.svc_debug_pid.vendor.duck_rkp",
+    "ro.boottime.vendor.duck_rkp", nullptr
 };
 
 static const PrefixEntry kSpoofedEmptyPropPrefixes[] = {
@@ -1185,6 +1187,7 @@ static const PrefixEntry kSpoofedEmptyPropPrefixes[] = {
     PE("ro.aospa."),
     PE("ro.neoteric."),
     PE("ro.penguin."),
+    PE("ro.custom."),
     PE("sys.lineage_settings_"),
     PE("persist.sys.spoof."),
     PE("persist.sys.pihooks."),
