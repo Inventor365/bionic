@@ -44,7 +44,6 @@
 #include <android-base/stringprintf.h>
 
 #include <algorithm>
-#include <vector>
 #include <iterator>
 #include <numeric>
 #include <string>
@@ -92,6 +91,9 @@ bool ElfReader::HasAtMostOneRelroSegment(const ElfW(Phdr)** relro_phdr) {
 }
 
 static uint64_t get_max_section_alignment(const ElfW(Shdr)* shdr_table, size_t shdr_num) {
+  if (shdr_table == nullptr) {
+    return 1;
+  }
   ElfW(Xword) max_align = 1;
   for (size_t i = 0; i < shdr_num; ++i) {
     if (shdr_table[i].sh_flags & SHF_ALLOC) {
