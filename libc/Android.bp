@@ -1433,6 +1433,14 @@ filegroup {
     ],
 }
 
+filegroup {
+    name: "libc_sources_arc4random",
+    srcs: [
+        "bionic/bionic_arc4random.cpp",
+    ],
+    visibility: ["//bionic/linker"],
+}
+
 // ========================================================
 // libc.a + libc.so
 // ========================================================

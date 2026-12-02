@@ -29,6 +29,7 @@
 #include <sys/sysinfo.h>
 
 #include <dirent.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -37,17 +38,19 @@
 #include "private/ScopedReaddir.h"
 #include "private/get_cpu_count_from_string.h"
 
+#pragma clang diagnostic ignored "-Wframe-larger-than="
+
 int __get_cpu_count(const char* sys_file) {
   int cpu_count = 1;
-  FILE* fp = fopen(sys_file, "re");
-  if (fp != nullptr) {
-    char* line = nullptr;
-    size_t allocated_size = 0;
-    if (getline(&line, &allocated_size, fp) != -1) {
-      cpu_count = GetCpuCountFromString(line);
+  int fd = open(sys_file, O_RDONLY | O_CLOEXEC);
+  if (fd >= 0) {
+    char buf[4096] __attribute__((__uninitialized__));
+    ssize_t rc = read(fd, buf, sizeof(buf) - 1);
+    if (rc > 0) {
+      buf[rc] = '\0';
+      cpu_count = GetCpuCountFromString(buf);
     }
-    free(line);
-    fclose(fp);
+    close(fd);
   }
   return cpu_count;
 }
