@@ -49,13 +49,8 @@ ENTRY_PRIVATE(__bionic_clone)
         # Check result.
         testq   %rax, %rax
         jz      L(bc_child)
-        jg      L(bc_parent)
 
-        # An error occurred, set errno and return -1.
-        negl    %eax
-        movl    %eax, %edi
-        call    __set_errno_internal
-        ret
+        DO_SYSCALL_RETURN
 
 L(bc_child):
         # We don't want anyone to unwind past this point.
@@ -69,8 +64,4 @@ L(bc_child):
         popq    %rsi  # arg
         call    __start_thread
         hlt
-
-L(bc_parent):
-        # We're the parent; nothing to do.
-        ret
 END(__bionic_clone)

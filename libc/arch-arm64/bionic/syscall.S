@@ -39,13 +39,7 @@ ENTRY(syscall)
     mov     x4, x5
     mov     x5, x6
     svc     #0
-
-    /* check if syscall returned successfully */
-    cmn     x0, #(MAX_ERRNO + 1)
-    cneg    x0, x0, hi
-    b.hi    __set_errno_internal
-
-    ret
+    DO_SYSCALL_RETURN
 END(syscall)
 
 NOTE_GNU_PROPERTY()

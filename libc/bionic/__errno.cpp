@@ -34,3 +34,9 @@
 int*  __errno() {
   return &__get_thread()->errno_value;
 }
+
+__attribute__((__flatten__))
+extern "C" __LIBC_HIDDEN__ long __set_errno_internal(int syscall_result) {
+  errno = -syscall_result;
+  return -1;
+}

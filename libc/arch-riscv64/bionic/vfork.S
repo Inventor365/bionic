@@ -42,25 +42,14 @@ ENTRY(vfork)
   sw      t1, 20(t0)
 
   li      a0, (CLONE_VM | CLONE_VFORK | SIGCHLD)
-  li      a1, 0 //uses a duplicate of the parent's stack
-  li      a2, 0
-  li      a3, 0
-  li      a4, 0
-
+  li      a1, 0
   li      a7, __NR_clone
   ecall
 
-  // if (rc == 0) we're the child, and finished...
-  beqz    a0, L(success)
-
-  // else if (rc != 0): reset cached_pid_ and vforked_...
-  sw      t2, 20(t0)
-  // ...and work out whether we succeeded or failed.
-  bltz    a0, L(failure)
-L(success):
+  bnez    a0, L(not_child)
   ret
 
-L(failure):
-  neg     a0, a0
-  tail    __set_errno_internal
+L(not_child):
+  sw      t2, 20(t0)
+  DO_SYSCALL_RETURN
 END(vfork)

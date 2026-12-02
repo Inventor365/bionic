@@ -41,13 +41,5 @@ ENTRY(syscall)
   mv a5, a6
 
   ecall
-
-  // Did it fail?
-  li a7, -MAX_ERRNO
-  bgtu a0, a7, L(failure)
-  ret
-
-L(failure):
-  neg a0, a0
-  tail __set_errno_internal
+  DO_SYSCALL_RETURN
 END(syscall)

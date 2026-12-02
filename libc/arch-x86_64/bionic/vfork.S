@@ -45,16 +45,10 @@ ENTRY_WEAK_FOR_NATIVE_BRIDGE(vfork)
   pushq   %rdi  // Restore the return address.
 
   test    %eax, %eax
-  jz      1f
-
-  // rc != 0: restore the previous cached_pid_/vforked_ values.
-  movl    %r9d, 20(%r8)
-
-  cmpq    $-MAX_ERRNO, %rax
-  jb      1f
-  negl    %eax
-  movl    %eax, %edi
-  call    __set_errno_internal
-1:
+  jnz     L(not_child)
   ret
+
+L(not_child):
+  movl    %r9d, 20(%r8)
+  DO_SYSCALL_RETURN
 END(vfork)
