@@ -34,7 +34,10 @@
 
 #include "pthread_internal.h"
 
+#include <android/fdsan.h>
+
 #include "private/bionic_defs.h"
+#include "private/bionic_fdtrack.h"
 #include "platform/bionic/macros.h"
 
 extern "C" pid_t __bionic_clone(uint32_t flags, void* child_stack, int* parent_tid, void* tls, int* child_tid, int (*fn)(void*), void* arg);
@@ -109,18 +112,18 @@ int clone(int (*fn)(void*), void* child_stack, int flags, void* arg, ...) {
 #endif
   }
 
-  if (clone_result != 0) {
-    // We're the parent, so put our known pid and tid back in place.
-    // We leave the child without a cached pid and tid, but:
-    // 1. pthread_create gives its children their own pthread_internal_t with the correct pid and tid.
-    // 2. fork uses CLONE_CHILD_SETTID to get the new pid/tid.
-    // 3. The tid is lazily fetched in gettid().
-    // If any other cases become important, we could use a double trampoline like __pthread_start.
+  if (clone_result == 0) {
+    if (!(flags & (CLONE_VM | CLONE_VFORK))) {
+      android_fdsan_set_error_level(ANDROID_FDSAN_ERROR_LEVEL_DISABLED);
+      android_fdtrack_set_globally_enabled(false);
+    }
+    if (self->tid == -1) {
+      self->tid = syscall(__NR_gettid);
+      self->set_cached_pid(self->tid);
+    }
+  } else {
     self->set_cached_pid(parent_pid);
     self->tid = caller_tid;
-  } else if (self->tid == -1) {
-    self->tid = syscall(__NR_gettid);
-    self->set_cached_pid(self->tid);
   }
 
   return clone_result;

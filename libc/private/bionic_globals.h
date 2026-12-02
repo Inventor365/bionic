@@ -160,6 +160,7 @@ struct libc_shared_globals {
   void (*memtag_stack_dlopen_callback)() = nullptr;
   pthread_mutex_t crash_detail_page_lock = PTHREAD_MUTEX_INITIALIZER;
   crash_detail_page_t* crash_detail_page = nullptr;
+  bool memtag_tracks_malloc_stacks = false;
 };
 
 __LIBC_HIDDEN__ libc_shared_globals* __libc_shared_globals();

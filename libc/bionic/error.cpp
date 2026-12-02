@@ -37,6 +37,11 @@ unsigned int error_message_count = 0;
 void (*error_print_progname)(void) = nullptr;
 int error_one_per_line = 0;
 
+struct ScopedStderrLock {
+  ScopedStderrLock() { flockfile(stderr); }
+  ~ScopedStderrLock() { funlockfile(stderr); }
+};
+
 static void __error_head() {
   ++error_message_count;
 
@@ -62,6 +67,8 @@ static void __error_tail(int status, int error) {
 }
 
 void error(int status, int error, const char* fmt, ...) {
+  ScopedStderrLock lock;
+
   __error_head();
   putc(' ', stderr);
 
@@ -74,6 +81,8 @@ void error(int status, int error, const char* fmt, ...) {
 }
 
 void error_at_line(int status, int error, const char* file, unsigned int line, const char* fmt, ...) {
+  ScopedStderrLock lock;
+
   if (error_one_per_line) {
     static const char* last_file;
     static unsigned int last_line;

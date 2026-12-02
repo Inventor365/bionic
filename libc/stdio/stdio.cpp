@@ -104,8 +104,6 @@ FILE* stdin = &__sF[0];
 FILE* stdout = &__sF[1];
 FILE* stderr = &__sF[2];
 
-static pthread_mutex_t __stdio_mutex = PTHREAD_MUTEX_INITIALIZER;
-
 static uint64_t __get_file_tag(FILE* fp) {
   // Don't use a tag for the standard streams.
   // They don't really own their file descriptors, because the values are well-known, and you're
@@ -126,6 +124,7 @@ struct glue {
   int niobs;
   FILE* iobs;
 };
+static pthread_mutex_t __sglue_mutex = PTHREAD_MUTEX_INITIALIZER;
 struct glue __sglue = { nullptr, 3, __sF };
 static struct glue* lastglue = &__sglue;
 
@@ -178,7 +177,7 @@ FILE* __sfp(void) {
   int n;
   struct glue *g;
 
-  pthread_mutex_lock(&__stdio_mutex);
+  pthread_mutex_lock(&__sglue_mutex);
   for (g = &__sglue; g != nullptr; g = g->next) {
     for (fp = g->iobs, n = g->niobs; --n >= 0; fp++) {
       if (fp->_flags == 0) goto found;
@@ -186,15 +185,15 @@ FILE* __sfp(void) {
   }
 
   /* release lock while mallocing */
-  pthread_mutex_unlock(&__stdio_mutex);
+  pthread_mutex_unlock(&__sglue_mutex);
   if ((g = moreglue(NDYNAMIC)) == nullptr) return nullptr;
-  pthread_mutex_lock(&__stdio_mutex);
+  pthread_mutex_lock(&__sglue_mutex);
   lastglue->next = g;
   lastglue = g;
   fp = g->iobs;
 found:
   fp->_flags = 1;  /* reserve this slot; caller sets real flags */
-  pthread_mutex_unlock(&__stdio_mutex);
+  pthread_mutex_unlock(&__sglue_mutex);
   fp->_p = nullptr;  /* no current pointer */
   fp->_w = 0;  /* nothing to read or write */
   fp->_r = 0;
@@ -219,21 +218,23 @@ found:
 }
 
 int _fwalk(int (*callback)(FILE*)) {
+  pthread_mutex_lock(&__sglue_mutex);
   int result = 0;
   for (glue* g = &__sglue; g != nullptr; g = g->next) {
     FILE* fp = g->iobs;
     for (int n = g->niobs; --n >= 0; ++fp) {
+      ScopedFileLock sfl(fp);
       if (fp->_flags != 0 && (fp->_flags & __SIGN) == 0) {
         result |= (*callback)(fp);
       }
     }
   }
+  pthread_mutex_unlock(&__sglue_mutex);
   return result;
 }
 
 extern "C" __LIBC_HIDDEN__ void __libc_stdio_cleanup(void) {
-  // Equivalent to fflush(nullptr), but without all the locking since we're shutting down anyway.
-  _fwalk(__sflush);
+  fflush(nullptr);
 }
 
 /*
@@ -358,6 +359,7 @@ FILE* fdopen(int fd, const char* mode) {
 
 FILE* freopen(const char* file, const char* mode, FILE* fp) {
   CHECK_FP(fp);
+  ScopedFileLock sfl(fp);
 
   // POSIX says: "If pathname is a null pointer, the freopen() function shall
   // attempt to change the mode of the stream to that specified by mode, as if
@@ -379,8 +381,6 @@ FILE* freopen(const char* file, const char* mode, FILE* fp) {
     fclose(fp);
     return nullptr;
   }
-
-  ScopedFileLock sfl(fp);
 
   // TODO: rewrite this mess completely.
 
@@ -1261,21 +1261,17 @@ int wscanf(const wchar_t* fmt, ...) {
 }
 
 static int fflush_all() {
-  return _fwalk(__sflush_locked);
+  return _fwalk(__sflush);
 }
 
 int fflush(FILE* fp) {
   if (fp == nullptr) return fflush_all();
   ScopedFileLock sfl(fp);
-  return fflush_unlocked(fp);
+  return __sflush(fp);
 }
 
 int fflush_unlocked(FILE* fp) {
   if (fp == nullptr) return fflush_all();
-  if ((fp->_flags & (__SWR | __SRW)) == 0) {
-    errno = EBADF;
-    return EOF;
-  }
   return __sflush(fp);
 }
 

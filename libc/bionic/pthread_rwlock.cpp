@@ -208,6 +208,10 @@ static inline __always_inline bool __state_have_pending_writers(int state) {
   return state & STATE_HAVE_PENDING_WRITERS_FLAG;
 }
 
+static inline __always_inline bool __state_have_pending_readers(int state) {
+  return state & STATE_HAVE_PENDING_READERS_FLAG;
+}
+
 static inline __always_inline bool __state_have_pending_readers_or_writers(int state) {
   return state & STATE_HAVE_PENDING_READERS_OR_WRITERS_FLAG;
 }
@@ -359,6 +363,25 @@ static inline __always_inline int __pthread_rwlock_trywrlock(pthread_rwlock_inte
   return EBUSY;
 }
 
+static void __pthread_rwlock_wake(pthread_rwlock_internal_t* rwlock) {
+  rwlock->pending_lock.lock();
+  if (rwlock->pending_writer_count != 0) {
+    rwlock->pending_writer_wakeup_serial++;
+    rwlock->pending_lock.unlock();
+
+    __futex_wake_ex(&rwlock->pending_writer_wakeup_serial, rwlock->pshared, 1);
+
+  } else if (rwlock->pending_reader_count != 0) {
+    rwlock->pending_reader_wakeup_serial++;
+    rwlock->pending_lock.unlock();
+
+    __futex_wake_ex(&rwlock->pending_reader_wakeup_serial, rwlock->pshared, INT_MAX);
+
+  } else {
+    rwlock->pending_lock.unlock();
+  }
+}
+
 static int __pthread_rwlock_timedwrlock(pthread_rwlock_internal_t* rwlock, bool use_realtime_clock,
                                         const timespec* abs_timeout_or_null) {
   if (atomic_load_explicit(&rwlock->writer_tid, memory_order_relaxed) == __get_thread()->tid) {
@@ -400,9 +423,16 @@ static int __pthread_rwlock_timedwrlock(pthread_rwlock_internal_t* rwlock, bool 
       atomic_fetch_and_explicit(&rwlock->state, ~STATE_HAVE_PENDING_WRITERS_FLAG,
                                 memory_order_relaxed);
     }
+    if (futex_result == -ETIMEDOUT) {
+      old_state = atomic_load_explicit(&rwlock->state, memory_order_relaxed);
+    }
     rwlock->pending_lock.unlock();
 
     if (futex_result == -ETIMEDOUT) {
+      if (__state_have_pending_readers(old_state) && !__state_owned_by_writer(old_state)) {
+        __pthread_rwlock_wake(rwlock);
+      }
+
       return ETIMEDOUT;
     }
   }
@@ -510,23 +540,6 @@ int pthread_rwlock_unlock(pthread_rwlock_t* rwlock_interface) {
     return EPERM;
   }
 
-  // Wake up pending readers or writers.
-  rwlock->pending_lock.lock();
-  if (rwlock->pending_writer_count != 0) {
-    rwlock->pending_writer_wakeup_serial++;
-    rwlock->pending_lock.unlock();
-
-    __futex_wake_ex(&rwlock->pending_writer_wakeup_serial, rwlock->pshared, 1);
-
-  } else if (rwlock->pending_reader_count != 0) {
-    rwlock->pending_reader_wakeup_serial++;
-    rwlock->pending_lock.unlock();
-
-    __futex_wake_ex(&rwlock->pending_reader_wakeup_serial, rwlock->pshared, INT_MAX);
-
-  } else {
-    // It happens when waiters are woken up by timeout.
-    rwlock->pending_lock.unlock();
-  }
+  __pthread_rwlock_wake(rwlock);
   return 0;
 }
