@@ -78,7 +78,8 @@ const prop_info* __system_property_find(const char* name) {
 __BIONIC_WEAK_FOR_NATIVE_BRIDGE
 int __system_property_read(const prop_info* pi, char* name, char* value) {
   int len = system_properties.Read(pi, name, value);
-  if (custom_rom_hide_should_spoof_prop(pi->name, value)) {
+  const char* prop_name = name ? name : (pi ? pi->name : nullptr);
+  if (prop_name && custom_rom_hide_should_spoof_prop(prop_name, value)) {
     return strlen(value);
   }
   return len;
@@ -106,7 +107,8 @@ static void read_callback_intercept(void* cookie, const char* name, const char* 
         return;
     }
 
-    const char* override_val = custom_rom_hide_get_prop_override(name);
+    char override_buffer[PROP_VALUE_MAX];
+    const char* override_val = custom_rom_hide_get_prop_override(name, override_buffer);
     if (override_val) {
         uint32_t len = strlen(override_val);
         uint32_t fake_serial = serial;
@@ -119,13 +121,7 @@ static void read_callback_intercept(void* cookie, const char* name, const char* 
         return;
     }
 
-    uint32_t final_serial = serial;
-    if (is_ro) {
-        uint32_t len = strlen(value);
-        final_serial = (len < PROP_VALUE_MAX) ? (len << 24) : ((50 << 24) | (1 << 16));
-    }
-
-    ctx->original_callback(ctx->original_cookie, name, value, final_serial);
+    ctx->original_callback(ctx->original_cookie, name, value, serial);
 }
 
 __BIONIC_WEAK_FOR_NATIVE_BRIDGE
@@ -177,7 +173,8 @@ uint32_t __system_property_serial(const prop_info* pi) {
       return is_ro ? 0 : (real_serial & 0xffffff);
   }
 
-  const char* override_val = custom_rom_hide_get_prop_override(name);
+  char override_buffer[PROP_VALUE_MAX];
+  const char* override_val = custom_rom_hide_get_prop_override(name, override_buffer);
   if (override_val) {
       uint32_t len = strlen(override_val);
       if (is_ro) {
@@ -187,13 +184,9 @@ uint32_t __system_property_serial(const prop_info* pi) {
       }
   }
 
-  if (is_ro) {
-      if ((real_serial & (1 << 16)) != 0) {
-          return (50 << 24) | (1 << 16);
-      } else {
-          uint32_t len = real_serial >> 24;
-          return len << 24;
-      }
+  if (is_ro && (real_serial & (1 << 16)) == 0) {
+      uint32_t len = real_serial >> 24;
+      return len << 24;
   }
 
   return real_serial;
@@ -212,18 +205,7 @@ bool __system_property_wait(const prop_info* pi, uint32_t old_serial, uint32_t* 
 
 __BIONIC_WEAK_FOR_NATIVE_BRIDGE
 const prop_info* __system_property_find_nth(unsigned n) {
-  if (!custom_rom_hide_is_app_process()) return system_properties.FindNth(n);
-  struct FindNthCtx {
-    unsigned remaining;
-    const prop_info* result;
-  } ctx{n, nullptr};
-  system_properties.Foreach([](const prop_info* pi, void* cookie) {
-    auto* ctx = static_cast<FindNthCtx*>(cookie);
-    if (ctx->result || custom_rom_hide_should_hide_prop(pi->name)) return;
-    if (ctx->remaining == 0) ctx->result = pi;
-    else --ctx->remaining;
-  }, &ctx);
-  return ctx.result;
+  return system_properties.FindNth(n);
 }
 
 struct ForeachOverrideCtx {
@@ -252,9 +234,9 @@ static void foreach_callback_intercept(const prop_info* pi, void* cookie) {
 
 __BIONIC_WEAK_FOR_NATIVE_BRIDGE
 int __system_property_foreach(void (*propfn)(const prop_info* pi, void* cookie), void* cookie) {
-    if (!propfn) return -1;
-    ForeachOverrideCtx ctx{propfn, cookie};
-    return system_properties.Foreach(foreach_callback_intercept, &ctx);
+  if (!propfn) return -1;
+  ForeachOverrideCtx ctx{propfn, cookie};
+  return system_properties.Foreach(foreach_callback_intercept, &ctx);
 }
 
 __BIONIC_WEAK_FOR_NATIVE_BRIDGE
