@@ -1148,13 +1148,42 @@ int custom_rom_hide_filter_vintf(const char* path) {
 static const char* const kSpoofedEmptyProps[] = {
     "ro.evolution.version", "ro.evolution.build.version", "ro.evolution.display.version",
     "ro.crdroid.version", "ro.lineage.version", "ro.lineage.build.version", "ro.cm.build.version",
-    "ro.modversion", "ro.aospa.build.variant", "ro.aospa.device", "ro.aospa.version",
+    "ro.lineagelegal.url", "ro.modversion", "persist.sys.udfps.custom",
+    "ro.aospa.build.variant", "ro.aospa.device", "ro.aospa.version",
     "ro.aospa.version.major", "ro.aospa.version.minor",
     "ro.neoteric.version", "ro.neoteric.date.utc", "ro.neoteric.maintainer",
     "ro.penguin.maintainer", "init.svc.vendor.power-aospa",
     "init.svc_debug_pid.vendor.power-aospa", "ro.boottime.vendor.power-aospa",
-    "init.svc_debug_pid.adb_root", "init.svc.adb_root", "service.adb.root", nullptr
+    "init.svc_debug_pid.adb_root", "init.svc.adb_root", "service.adb.root",
+    "init.svc.vendor.duck_rkp", "init.svc_debug_pid.vendor.duck_rkp",
+    "ro.boottime.vendor.duck_rkp", nullptr
 };
+
+static const PrefixEntry kSpoofedEmptyPropPrefixes[] = {
+    PE("ro.lunaris."),
+    PE("ro.lineage."),
+    PE("ro.crdroid."),
+    PE("ro.evolution."),
+    PE("ro.aospa."),
+    PE("ro.neoteric."),
+    PE("ro.penguin."),
+    PE("ro.custom."),
+    PE("sys.lineage_settings_"),
+    PE("persist.sys.spoof."),
+    PE("persist.sys.pihooks."),
+    PE("persist.sys.pixelprops."),
+    { nullptr, 0 }
+};
+
+static bool is_spoofed_empty_prop(const char* name) {
+    for (const char* const* p = kSpoofedEmptyProps; *p; ++p) {
+        if (strcmp(name, *p) == 0) return true;
+    }
+    for (const PrefixEntry* p = kSpoofedEmptyPropPrefixes; p->str; ++p) {
+        if (strncmp(name, p->str, p->len) == 0) return true;
+    }
+    return false;
+}
 
 struct PropOverride { const char* name; const char* value; };
 static const PropOverride kSpoofedValueProps[] = {
@@ -1177,6 +1206,7 @@ static const PropOverride kSpoofedValueProps[] = {
     {"ro.boot.flash.locked", "1"},
     {"ro.boot.veritymode", "enforcing"},
     {"ro.secureboot.lockstate", "locked"},
+    {"persist.vendor.camera.privapp.list", "com.android.camera"},
     {nullptr, nullptr}
 };
 
@@ -1349,9 +1379,7 @@ bool custom_rom_hide_should_spoof_prop(const char* name, char* value) {
     if (strncmp(name, PIF_STAGING_PROP_PREFIX, sizeof(PIF_STAGING_PROP_PREFIX) - 1) == 0) {
         return false;
     }
-    for (const char* const* p = kSpoofedEmptyProps; *p; ++p) {
-        if (strcmp(name, *p) == 0) { value[0] = '\0'; return true; }
-    }
+    if (is_spoofed_empty_prop(name)) { value[0] = '\0'; return true; }
     for (const PropOverride* o = kSpoofedValueProps; o->name; ++o) {
         if (strcmp(name, o->name) == 0) { strcpy(value, o->value); return true; }
     }
@@ -1369,9 +1397,7 @@ bool custom_rom_hide_should_hide_prop(const char* name) {
     if (!name || reinterpret_cast<uintptr_t>(name) < 0x1000000) return false;
     if (!is_app_process()) return false;
     if (is_hidden_staging_prop(name)) return true;
-    for (const char* const* p = kSpoofedEmptyProps; *p; ++p) {
-        if (strcmp(name, *p) == 0) return true;
-    }
+    if (is_spoofed_empty_prop(name)) return true;
     return false;
 }
 
