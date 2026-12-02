@@ -795,6 +795,28 @@ int asprintf(char** s, const char* fmt, ...) {
   PRINTF_IMPL(vasprintf(s, fmt, ap));
 }
 
+int vasprintf(char** s, const char* fmt, va_list ap) {
+  char buf[BUFSIZ] __attribute__((__uninitialized__));
+  va_list ap2;
+  va_copy(ap2, ap);
+  int n = vsnprintf(buf, sizeof(buf), fmt, ap2);
+  va_end(ap2);
+
+  if (n == -1) return -1;
+
+  char* result = static_cast<char*>(malloc(n + 1));
+  if (result == nullptr) return -1;
+
+  if (n < static_cast<int>(sizeof(buf))) {
+    memcpy(result, buf, n + 1);
+  } else {
+    vsnprintf(result, n + 1, fmt, ap);
+  }
+
+  *s = result;
+  return n;
+}
+
 char* ctermid(char* s) {
   return s ? strcpy(s, _PATH_TTY) : const_cast<char*>(_PATH_TTY);
 }
