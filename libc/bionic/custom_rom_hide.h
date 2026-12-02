@@ -19,7 +19,6 @@
 
 #include <sys/cdefs.h>
 #include <stdbool.h>
-#include <stddef.h>
 #include <sys/types.h>
 #include <sys/stat.h>
 
@@ -35,6 +34,7 @@ void __libc_set_kernel_mount_view_uid(uid_t uid);
 bool custom_rom_hide_should_block(const char* path);
 bool custom_rom_hide_should_block_at(int dirfd, const char* path);
 bool custom_rom_hide_should_filter_dirent(int dirfd, const char* name);
+bool custom_rom_hide_is_symlink(const char* path);
 
 void custom_rom_hide_spoof_stat(const char* path, struct stat* sb);
 void custom_rom_hide_spoof_statx(const char* path, struct statx* sx);
@@ -45,12 +45,16 @@ void custom_rom_hide_spoof_fd_statfs(int fd, struct statfs* sf);
 void custom_rom_hide_unregister_fd(int fd);
 void custom_rom_hide_transfer_fd(int old_fd, int new_fd);
 
-int custom_rom_hide_openat(int dirfd, const char* path, int flags, mode_t mode);
+int custom_rom_hide_filter_vintf(const char* path);
+int custom_rom_hide_filter_proc(const char* path);
+int custom_rom_hide_filter_sepolicy(const char* path);
 
 bool custom_rom_hide_should_spoof_prop(const char* name, char* value);
 bool custom_rom_hide_should_hide_prop(const char* name);
-const char* custom_rom_hide_get_prop_override(const char* name);
+// buffer must hold PROP_VALUE_MAX bytes; a dynamic result remains valid while buffer lives.
+const char* custom_rom_hide_get_prop_override(const char* name, char* buffer);
 
-ssize_t custom_rom_hide_readlink_post(char* buf, size_t size, ssize_t ret);
+ssize_t custom_rom_hide_readlinkat_post(int dirfd, const char* path, char* buf,
+                                         size_t size, ssize_t ret);
 
 __END_DECLS
