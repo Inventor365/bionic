@@ -104,7 +104,6 @@ static const PrefixEntry kRomArtifactPrefixes[] = {
     PE("org.libremobileos."),
     PE("com.libremobileos."),
     PE("LMOFreeform"),
-    PE("org.lunaris."),
     PE("org.omnirom."),
     PE("org.protonaosp."),
     PE("co.aospa."),
@@ -965,12 +964,44 @@ static bool write_spoofed_mount_line(int mem_fd, char* line, size_t line_len, vo
     return raw_write_all(mem_fd, line, line_len);
 }
 
+struct SmapsFilterCtx {
+    bool dropping;
+    bool sanitizing;
+};
+
+static bool sanitize_smaps_field(char* line) {
+    static const char* const kFields[] = {
+        "Shared_Dirty:", "Anonymous:", "Swap:",
+        "Pss_Dirty:", "Pss_Anon:", "SwapPss:",
+        nullptr
+    };
+    for (const char* const* f = kFields; *f; ++f) {
+        size_t flen = strlen(*f);
+        if (strncmp(line, *f, flen) != 0) continue;
+        char* p = line + flen;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p < '0' || *p > '9') return false;
+        if (*p == '0' && (p[1] < '0' || p[1] > '9')) return false;
+        *p++ = '0';
+        while (*p >= '0' && *p <= '9') *p++ = ' ';
+        return true;
+    }
+    return false;
+}
+
+static bool write_sanitized_smaps_line(int fd, char* line, size_t len, void* raw_ctx) {
+    SmapsFilterCtx* ctx = static_cast<SmapsFilterCtx*>(raw_ctx);
+    if (ctx->sanitizing) sanitize_smaps_field(line);
+    return raw_write_all(fd, line, len);
+}
+
 static int filter_file_with(const char* path, LinePredicate drop, LineWriter writer, void* ctx) {
     size_t file_size = 0;
     char* content = read_file_raw(path, &file_size);
     if (!content) return -1;
 
     const bool sanitize_mounts = (writer == write_spoofed_mount_line);
+    const bool sanitize_smaps = (writer == write_sanitized_smaps_line);
     bool modified = false;
     char* pos = content;
     char* end = content + file_size;
@@ -984,6 +1015,9 @@ static int filter_file_with(const char* path, LinePredicate drop, LineWriter wri
             modified = true;
         } else if (sanitize_mounts && sanitize_ro_mount_line(pos)) {
             modified = true;
+        } else if (sanitize_smaps && static_cast<SmapsFilterCtx*>(ctx)->sanitizing &&
+                   sanitize_smaps_field(pos)) {
+            modified = true;
         }
         pos[line_len] = saved;
         pos += line_len;
@@ -992,6 +1026,10 @@ static int filter_file_with(const char* path, LinePredicate drop, LineWriter wri
     if (!modified) {
         free(content);
         return -1;
+    }
+
+    if (sanitize_smaps) {
+        *static_cast<SmapsFilterCtx*>(ctx) = {};
     }
 
     int mem_fd = create_encoded_memfd(path);
@@ -1008,8 +1046,7 @@ static int filter_file_with(const char* path, LinePredicate drop, LineWriter wri
                               : static_cast<size_t>(end - pos);
         char saved = pos[line_len];
         pos[line_len] = '\0';
-        if ((!drop || !drop(pos, ctx)) &&
-            !(writer ? writer : write_line_raw)(mem_fd, pos, line_len, ctx)) {
+        if ((!drop || !drop(pos, ctx)) && !raw_write_all(mem_fd, pos, line_len)) {
             ok = false;
         }
         pos[line_len] = saved;
@@ -1072,11 +1109,6 @@ static bool is_webview_apk_path(const char* line) {
     return strstr(line, "webview.apk") != nullptr;
 }
 
-struct SmapsFilterCtx {
-    bool dropping;
-    bool sanitizing;
-};
-
 static bool drop_smaps_line(const char* line, void* raw_ctx) {
     SmapsFilterCtx* ctx = static_cast<SmapsFilterCtx*>(raw_ctx);
     if (is_smaps_header(line)) {
@@ -1085,31 +1117,6 @@ static bool drop_smaps_line(const char* line, void* raw_ctx) {
         return ctx->dropping;
     }
     return ctx->dropping;
-}
-
-static void sanitize_smaps_field(char* line) {
-    static const char* const kFields[] = {
-        "Shared_Dirty:", "Anonymous:", "Swap:",
-        "Pss_Dirty:", "Pss_Anon:", "SwapPss:",
-        nullptr
-    };
-    for (const char* const* f = kFields; *f; ++f) {
-        size_t flen = strlen(*f);
-        if (strncmp(line, *f, flen) != 0) continue;
-        char* p = line + flen;
-        while (*p == ' ' || *p == '\t') p++;
-        if (*p >= '0' && *p <= '9') {
-            *p++ = '0';
-            while (*p >= '0' && *p <= '9') *p++ = ' ';
-        }
-        return;
-    }
-}
-
-static bool write_sanitized_smaps_line(int fd, char* line, size_t len, void* raw_ctx) {
-    SmapsFilterCtx* ctx = static_cast<SmapsFilterCtx*>(raw_ctx);
-    if (ctx->sanitizing) sanitize_smaps_field(line);
-    return raw_write_all(fd, line, len);
 }
 
 int custom_rom_hide_filter_proc(const char* path) {
